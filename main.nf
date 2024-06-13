@@ -1,5 +1,7 @@
 #!/usr/bin/env nextflow
 //For AWS HealthOmics
+
+// test 
 nextflow.enable.dsl=2
 
 //Output Directory:
