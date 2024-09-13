@@ -4,14 +4,14 @@
 nextflow.enable.dsl=2
 
 //Output Directory:
-params.outdir = "s3://gphl-bioinformatics-output/iter/rsva/20240828_iter_goya_rsvb_ivartrim/"
+params.outdir = "s3://gphl-bioinformatics-output/iter/rsva/20240913_rsva_awsbatch_out"
 
 //Input Directories and Files:
-params.samplesheet = "/root/revica/assets/goya_rsvab_samplesheet.csv"
+params.samplesheet = "s3://gphl-bioinformatics-input/rsv/rsva_fastq/samplesheet_rsva_s3_18.csv"
 params.k2_pluspf = "s3://gphl-bioinformatics-input/rsv/k2_pluspf_20230605/"
 params.k2_human = "s3://gphl-bioinformatics-input/kraken2_human/"
-params.bed = "s3://gphl-bioinformatics-input/rsv/maloney_primers/RSVB.primer.bed"
-params.ref = "s3://gphl-bioinformatics-input/rsv/rsv_references/rsvb/"
+params.bed = "s3://gphl-bioinformatics-input/rsv/maloney_primers/RSVA.maloney.primer.bed"
+params.ref = "s3://gphl-bioinformatics-input/rsv/rsv_references/rsva/bwa_index/"
 params.consensus_mindepth = "5"
 
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
@@ -129,7 +129,7 @@ process SPADES {
     """
 }
 
-process BWA_MEM {
+process BWA_SAMTOOLS_IVAR {
     publishDir "${params.outdir}/${sampleId}"
     input:
     val(sampleId)
@@ -138,13 +138,18 @@ process BWA_MEM {
     path(ref_fasta)
 
     output:
-    path("${sampleId}_aligned.sam"), emit: bwamemOutSam
+    path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
+    path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
+    path("${sampleId}_sort.flagstat"), emit: flagstat
+    path("${sampleId}_sort.idxstats"), emit: idxstats
     val(sampleId), emit: sampleId
 
     script:
     """
     INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
-    08a_bwa_align.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.sam ${task.cpus}
+    08a_bwa_samtools_ivar.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.bam ${task.cpus} \
+    ${sampleId}_map.bam ${sampleId}_sort.bam ${sampleId}_sort.flagstat ${sampleId}_sort.idxstats \
+    ${primers_bed} ${sampleId}_ivartrim.bam ${sampleId}_ivartrim_sort.bam
     """
 }
 
@@ -218,9 +223,9 @@ process MOSDEPTH {
 
     script:
     """
-    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth 500 ${task.cpus} 1,10,20,50,100,500,1000
+    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId} 500 ${task.cpus} 1,10,20,50,100,500,1000
     mkdir -p mosdepth_outdir
-    mv ${sampleId}_mosdepth* mosdepth_outdir
+    mv ${sampleId}* mosdepth_outdir
     """
 }
 
