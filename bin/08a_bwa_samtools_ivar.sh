@@ -27,7 +27,7 @@ if [[ "$#" -ne 13 ]]; then
     exit 1
 fi
 
-for file in "${filtered_reads_1}" "${filtered_reads_2}" "${reference}"; do
+for file in "${filtered_reads_1}" "${filtered_reads_2}" "${reference_fasta}"; do
     if [[ ! -e "$file" ]]; then
         echo "Error: File $file does not exist."
         exit 1

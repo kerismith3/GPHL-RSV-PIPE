@@ -1,15 +1,13 @@
 #!/usr/bin/env nextflow
 //For AWS HealthOmics
 
-// test 
 nextflow.enable.dsl=2
 
 //Output Directory:
 params.outdir = "/mnt/workflow/pubdir"
 
-//Input Directories and Files:
+//Input Directories and Files: (keep blank since parameters are input manually when starting a run)
 params.samplesheet = ""
-params.k2_pluspf = ""
 params.k2_human = ""
 params.bed = ""
 params.ref = ""
@@ -17,7 +15,6 @@ params.consensus_mindepth = ""
 
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
 if (!params.samplesheet) exit 1, "required parameter 'samplesheet' missing"
-if (!params.k2_pluspf) exit 1, "required parameter 'k2_pluspf' missing"
 if (!params.k2_human) exit 1, "required parameter 'k2_human' missing"
 if (!params.bed) exit 1, "required parameter 'bed' missing"
 if (!params.ref) exit 1, "required parameter 'ref' missing"
@@ -32,23 +29,7 @@ process FASTQC {
     path "*", emit: outputFastqc
     script:
     """
-    1_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
-    """
-}
-
-process KRAKEN2_CLASS {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    tuple val(sampleId), file(read1), file(read2)
-    path(k2_pluspf)
-
-    output:
-    path "${sampleId}_k2_class_report.txt", emit: k2ClassOut
-
-    script:
-    """
-    2_k2_class.sh ${read1} ${read2} ${k2_pluspf} ${sampleId}_k2_class_report.txt ${task.cpus}
-    kraken2 --version > ${sampleId}_k2_class_report.txt
+    01_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
     """
 }
 
@@ -65,7 +46,7 @@ process FASTP {
     val(sampleId), emit: sampleId
     script:
     """
-    3_fastp_adaptertrim.sh ${task.cpus} \\
+    03_fastp_adaptertrim.sh ${task.cpus} \\
         ${read1} \\
         ${read2} \\
         ${read1.baseName}.trimmed.gz \\
@@ -86,7 +67,7 @@ process FASTQC_TRIMMED {
     path "*", emit: outputFastqcTrimmed
     script:
     """
-    4_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
+    04_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
     """
 }
 
@@ -108,7 +89,7 @@ process KRAKEN2_HUMAN {
 
     script:
     """
-    5_k2_human.sh ${read1} ${read2} ${k2_human} ${sampleId} ${task.cpus}
+    05_k2_human.sh ${read1} ${read2} ${k2_human} ${sampleId} ${task.cpus}
     """
 }
 
@@ -126,84 +107,33 @@ process SPADES {
     script:
     """
     mkdir -p ${sampleId}_spades_outdir
-    7_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
+    touch ${sampleId}_spades_outdir/SAMPLE_OUTPUT
+    # 07_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
     """
 }
 
-process BWA_MEM {
+process BWA_SAMTOOLS_IVAR {
     publishDir "${params.outdir}/${sampleId}"
     input:
     val(sampleId)
     path(read1)
     path(read2)
     path(ref_fasta)
+    path(primers_bed)
 
     output:
-    path("${sampleId}_aligned.sam"), emit: bwamemOutSam
+    path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
+    path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
+    path("${sampleId}_sort.flagstat"), emit: flagstat
+    path("${sampleId}_sort.idxstats"), emit: idxstats
     val(sampleId), emit: sampleId
 
     script:
     """
     INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
-    8a_bwa_align.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.sam ${task.cpus}
-    """
-}
-
-process SAM_SORT_INDEX {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(aligned_sam)
-
-    output:
-    path("${sampleId}_sorted.bam"), emit: bamSortIndex
-    path("${sampleId}_sorted.flagstat"), emit: flagstat
-    path("${sampleId}_sorted.idxstats"), emit: idxstats
-    path("${sampleId}_mapped.bam"), emit: bamMap
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    8b_samtools_sort_index.sh ${aligned_sam} \\
-        ${sampleId}_sorted.bam \\
-        ${sampleId}_sorted.flagstat \\
-        ${sampleId}_sorted.idxstats \\
-        ${sampleId}_mapped.bam \\
-        ${task.cpus}
-    """
-}
-
-process IVAR_TRIM {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(mapped_bam)
-    path(primers_bed)
-
-    output:
-    path("${sampleId}_trimmed.bam"), emit: bamTrim
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    9a_ivar_primertrim.sh ${mapped_bam} ${primers_bed} ${sampleId}_trimmed.bam
-    """
-}
-
-process SAM_TRIM_SORT_INDEX {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trimmed_bam)
-
-    output:
-    path("${sampleId}_trimmed_sorted.bam"), emit: bamTrimSort
-    path("${sampleId}_trimmed_sorted.bam.bai"), emit: baiTrimSort
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    9b_samtools_sort_index_trim.sh ${trimmed_bam} ${sampleId}_trimmed_sorted.bam ${task.cpus}
+    08a_bwa_samtools_ivar.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.bam ${task.cpus} \
+    ${sampleId}_map.bam ${sampleId}_sort.bam ${sampleId}_sort.flagstat ${sampleId}_sort.idxstats \
+    ${primers_bed} ${sampleId}_ivartrim ${sampleId}_ivartrim.bam ${sampleId}_ivartrim_sort.bam
     """
 }
 
@@ -219,9 +149,9 @@ process MOSDEPTH {
 
     script:
     """
-    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth 500 ${task.cpus} 1,10,20,50,100,500,1000
+    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId} 500 ${task.cpus} 1,10,20,50,100,500,1000
     mkdir -p mosdepth_outdir
-    mv ${sampleId}_mosdepth* mosdepth_outdir
+    mv ${sampleId}* mosdepth_outdir
     """
 }
 
@@ -277,7 +207,6 @@ process VC {
 }
 
 workflow {
-    k2_pluspf_ch = Channel.fromPath(params.k2_pluspf)
     k2_human_ch = Channel.fromPath(params.k2_human)
     bed_ch = Channel.fromPath(params.bed)
     ref_ch = Channel.fromPath(params.ref)
@@ -291,8 +220,6 @@ workflow {
     | splitCsv(header:true) \
     | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) }
 
-    KRAKEN2_CLASS( k2_class_ch, k2_pluspf_ch.first() )
-
     FASTP( k2_class_ch )
     
     FASTQC_TRIMMED( FASTP.out.sampleId, FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
@@ -301,19 +228,13 @@ workflow {
 
     SPADES( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
 
-    BWA_MEM( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, ref_ch.first() )
+    BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, ref_ch.first(), bed_ch.first() )
 
-    SAM_SORT_INDEX( BWA_MEM.out.sampleId, BWA_MEM.out.bwamemOutSam )
+    MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
 
-    IVAR_TRIM( SAM_SORT_INDEX.out.sampleId, SAM_SORT_INDEX.out.bamMap, bed_ch.first() )
+    SAM_COV( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort )
 
-    SAM_TRIM_SORT_INDEX( IVAR_TRIM.out.sampleId, IVAR_TRIM.out.bamTrim )
+    CONSENSUS( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort )
 
-    MOSDEPTH( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort, SAM_TRIM_SORT_INDEX.out.baiTrimSort )
-
-    SAM_COV( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort )
-
-    CONSENSUS( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort )
-
-    VC( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort, ref_ch.first() )
-}
+    VC( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, ref_ch.first() )
+ }
