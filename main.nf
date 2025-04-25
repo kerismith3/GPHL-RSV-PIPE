@@ -1,326 +1,5 @@
-<<<<<<< HEAD
 #!/usr/bin/env nextflow
-//For AWS HealthOmics
-
-// test 
-nextflow.enable.dsl=2
-
-//Output Directory:
-params.outdir = "/mnt/workflow/pubdir"
-
-//Input Directories and Files:
-params.samplesheet = ""
-params.k2_pluspf = ""
-params.k2_human = ""
-params.bed = ""
-params.ref = ""
-params.consensus_mindepth = ""
-
-if (!params.outdir) exit 1, "required parameter 'outdir' missing"
-if (!params.samplesheet) exit 1, "required parameter 'samplesheet' missing"
-if (!params.k2_pluspf) exit 1, "required parameter 'k2_pluspf' missing"
-if (!params.k2_human) exit 1, "required parameter 'k2_human' missing"
-if (!params.bed) exit 1, "required parameter 'bed' missing"
-if (!params.ref) exit 1, "required parameter 'ref' missing"
-if (!params.consensus_mindepth) exit 1, "required parameter 'consensus_mindepth' missing"
-//if (!params.consensus_mindepth.isInteger() || params.consensus_mindepth.toInteger() <= 0) exit 1, "required parameter 'consensus_mindepth' must be a positive integer"
-
-process FASTQC {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    tuple val(sampleId), file(read1), file(read2)
-    output:
-    path "*", emit: outputFastqc
-    script:
-    """
-    1_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
-    """
-}
-
-process KRAKEN2_CLASS {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    tuple val(sampleId), file(read1), file(read2)
-    path(k2_pluspf)
-
-    output:
-    path "${sampleId}_k2_class_report.txt", emit: k2ClassOut
-
-    script:
-    """
-    2_k2_class.sh ${read1} ${read2} ${k2_pluspf} ${sampleId}_k2_class_report.txt ${task.cpus}
-    kraken2 --version > ${sampleId}_k2_class_report.txt
-    """
-}
-
-process FASTP {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    tuple val(sampleId), file(read1), file(read2)
-
-    output:
-    path "${read1.baseName}.trimmed.gz", emit: fastp_out_r1
-    path "${read2.baseName}.trimmed.gz", emit: fastp_out_r2
-    path "${sampleId}_fastp.html", emit: fastp_out_html
-    path "${sampleId}_fastp.json", emit: fastp_out_json
-    val(sampleId), emit: sampleId
-    script:
-    """
-    3_fastp_adaptertrim.sh ${task.cpus} \\
-        ${read1} \\
-        ${read2} \\
-        ${read1.baseName}.trimmed.gz \\
-        ${read2.baseName}.trimmed.gz \\
-        ${sampleId}_fastp.json \\
-        ${sampleId}_fastp.html
-    """
-}
-
-process FASTQC_TRIMMED {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    
-    output:
-    path "*", emit: outputFastqcTrimmed
-    script:
-    """
-    4_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
-    """
-}
-
-process KRAKEN2_HUMAN {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(k2_human)
-    path(read1)
-    path(read2)
-    
-    output:
-    path "${sampleId}_filtered_1.fastq", emit: filtered_r1
-    path "${sampleId}_filtered_2.fastq", emit: filtered_r2
-    path "${sampleId}_human_1.fastq", emit: human_r1
-    path "${sampleId}_human_2.fastq", emit: human_r2
-    path "${sampleId}_k2_human.txt", emit: report
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    5_k2_human.sh ${read1} ${read2} ${k2_human} ${sampleId} ${task.cpus}
-    """
-}
-
-process SPADES {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    
-    output:
-    path("${sampleId}_spades_outdir"), emit: spadesOutDir
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    mkdir -p ${sampleId}_spades_outdir
-    7_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
-    """
-}
-
-process BWA_MEM {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    path(ref_fasta)
-
-    output:
-    path("${sampleId}_aligned.sam"), emit: bwamemOutSam
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
-    8a_bwa_align.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.sam ${task.cpus}
-    """
-}
-
-process SAM_SORT_INDEX {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(aligned_sam)
-
-    output:
-    path("${sampleId}_sorted.bam"), emit: bamSortIndex
-    path("${sampleId}_sorted.flagstat"), emit: flagstat
-    path("${sampleId}_sorted.idxstats"), emit: idxstats
-    path("${sampleId}_mapped.bam"), emit: bamMap
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    8b_samtools_sort_index.sh ${aligned_sam} \\
-        ${sampleId}_sorted.bam \\
-        ${sampleId}_sorted.flagstat \\
-        ${sampleId}_sorted.idxstats \\
-        ${sampleId}_mapped.bam \\
-        ${task.cpus}
-    """
-}
-
-process IVAR_TRIM {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(mapped_bam)
-    path(primers_bed)
-
-    output:
-    path("${sampleId}_trimmed.bam"), emit: bamTrim
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    9a_ivar_primertrim.sh ${mapped_bam} ${primers_bed} ${sampleId}_trimmed.bam
-    """
-}
-
-process SAM_TRIM_SORT_INDEX {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trimmed_bam)
-
-    output:
-    path("${sampleId}_trimmed_sorted.bam"), emit: bamTrimSort
-    path("${sampleId}_trimmed_sorted.bam.bai"), emit: baiTrimSort
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    9b_samtools_sort_index_trim.sh ${trimmed_bam} ${sampleId}_trimmed_sorted.bam ${task.cpus}
-    """
-}
-
-process MOSDEPTH {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trim_sort_bam)
-    path(trim_sort_bai)
-    output:
-    val(sampleId), emit: sampleId
-    path("mosdepth_outdir"), emit: mosdepth_outdir
-
-    script:
-    """
-    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth 500 ${task.cpus} 1,10,20,50,100,500,1000
-    mkdir -p mosdepth_outdir
-    mv ${sampleId}_mosdepth* mosdepth_outdir
-    """
-}
-
-process SAM_COV {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trim_sort_bam)
-
-    output:
-    val(sampleId), emit: sampleId
-    path("${sampleId}_samcov.txt")
-
-    script:
-    """
-    10b_samtools_coverage.sh ${trim_sort_bam} ${sampleId}_samcov.txt
-    """
-}
-
-process CONSENSUS {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trim_sort_bam)
-
-    output:
-    val(sampleId), emit: sampleId
-    path("${sampleId}_consensus.qual.txt")
-    path("${sampleId}_consensus.fa")
-
-    script:
-    """
-    11_ivar_consensus.sh ${trim_sort_bam} ${sampleId}_consensus ${params.consensus_mindepth}
-    """
-}
-
-process VC {
-    publishDir "${params.outdir}/${sampleId}"
-    input:
-    val(sampleId)
-    path(trim_sort_bam)
-    path(ref_fasta)
-
-    output:
-    val(sampleId), emit: sampleId
-    path("${sampleId}_vc.tsv"), emit: ivarVC
-
-    script:
-    """
-    INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
-    12_ivar_vc.sh \${INDEX} ${trim_sort_bam} ${sampleId}_vc
-    """
-}
-
-workflow {
-    k2_pluspf_ch = Channel.fromPath(params.k2_pluspf)
-    k2_human_ch = Channel.fromPath(params.k2_human)
-    bed_ch = Channel.fromPath(params.bed)
-    ref_ch = Channel.fromPath(params.ref)
-
-    qc_ch = Channel.fromPath(params.samplesheet) \
-    | splitCsv(header:true) \
-    | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) } \
-    | FASTQC
-
-    k2_class_ch = Channel.fromPath(params.samplesheet) \
-    | splitCsv(header:true) \
-    | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) }
-
-    KRAKEN2_CLASS( k2_class_ch, k2_pluspf_ch.first() )
-
-    FASTP( k2_class_ch )
-    
-    FASTQC_TRIMMED( FASTP.out.sampleId, FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
-
-    KRAKEN2_HUMAN( FASTP.out.sampleId, k2_human_ch.first(), FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
-
-    SPADES( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
-
-    BWA_MEM( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, ref_ch.first() )
-
-    SAM_SORT_INDEX( BWA_MEM.out.sampleId, BWA_MEM.out.bwamemOutSam )
-
-    IVAR_TRIM( SAM_SORT_INDEX.out.sampleId, SAM_SORT_INDEX.out.bamMap, bed_ch.first() )
-
-    SAM_TRIM_SORT_INDEX( IVAR_TRIM.out.sampleId, IVAR_TRIM.out.bamTrim )
-
-    MOSDEPTH( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort, SAM_TRIM_SORT_INDEX.out.baiTrimSort )
-
-    SAM_COV( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort )
-
-    CONSENSUS( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort )
-
-    VC( SAM_TRIM_SORT_INDEX.out.sampleId, SAM_TRIM_SORT_INDEX.out.bamTrimSort, ref_ch.first() )
-}
-=======
-#!/usr/bin/env nextflow
-//For AWS HealthOmics
+// For AWS HealthOmics
 
 nextflow.enable.dsl=2
 
@@ -330,20 +9,26 @@ params.outdir = "/mnt/workflow/pubdir"
 //Input Directories and Files: (keep blank since parameters are input manually when starting a run)
 params.samplesheet = ""
 params.k2_human = ""
-params.bed = ""
-params.ref = ""
+params.rsva_bed = ""
+params.rsvb_bed = ""
+params.rsva = ""
+params.rsvb = ""
+params.multi_ref = ""
 params.consensus_mindepth = ""
 
+// Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
 if (!params.samplesheet) exit 1, "required parameter 'samplesheet' missing"
 if (!params.k2_human) exit 1, "required parameter 'k2_human' missing"
-if (!params.bed) exit 1, "required parameter 'bed' missing"
-if (!params.ref) exit 1, "required parameter 'ref' missing"
+if (!params.rsva_bed) exit 1, "required parameter 'rsva_bed' missing"
+if (!params.rsvb_bed) exit 1, "required parameter 'rsvb_bed' missing"
+if (!params.rsva) exit 1, "required parameter 'rsva' missing"
+if (!params.rsvb) exit 1, "required parameter 'rsvb' missing"
 if (!params.consensus_mindepth) exit 1, "required parameter 'consensus_mindepth' missing"
 //if (!params.consensus_mindepth.isInteger() || params.consensus_mindepth.toInteger() <= 0) exit 1, "required parameter 'consensus_mindepth' must be a positive integer"
 
 process FASTQC {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
     input:
     tuple val(sampleId), file(read1), file(read2)
     output:
@@ -355,7 +40,7 @@ process FASTQC {
 }
 
 process FASTP {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/fastp", mode: 'copy'
     input:
     tuple val(sampleId), file(read1), file(read2)
 
@@ -378,7 +63,7 @@ process FASTP {
 }
 
 process FASTQC_TRIMMED {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
     input:
     val(sampleId)
     path(read1)
@@ -393,7 +78,7 @@ process FASTQC_TRIMMED {
 }
 
 process KRAKEN2_HUMAN {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/kraken2", mode: 'copy'
     input:
     val(sampleId)
     path(k2_human)
@@ -414,8 +99,40 @@ process KRAKEN2_HUMAN {
     """
 }
 
+process BBMAP_REF {
+    publishDir "${params.outdir}/${sampleId}/bbmap", mode: 'copy'
+    input:
+    val(sampleId)
+    path(multi_ref)
+    path(read1)
+    path(read2)
+
+    output:
+    val(sampleId), emit: sampleId
+    //val(selected_ref), emit: selectedRef
+    path("${sampleId}.bbmap_align.covstats.selected.tsv"), emit: bbmapSelect
+    path("${sampleId}.bbmap.log"), emit: bbmapLog
+    path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
+
+    script:
+    """
+    06_bbmap_ref.sh ${multi_ref} ${read1} ${read2} ${sampleId} ${task.cpus} ${task.memory.toGiga()}
+
+    # sort bbmap_align.covstats.tsv based on Plus_reads (column 7) in descending order
+	head -1 ${sampleId}.bbmap_align.covstats.tsv > ${sampleId}.bbmap_align.covstats.temp.tsv
+	awk 'NR>1' < ${sampleId}.bbmap_align.covstats.tsv | sort -t \$'\t' -nrk7 >> ${sampleId}.bbmap_align.covstats.temp.tsv
+	mv ${sampleId}.bbmap_align.covstats.temp.tsv ${sampleId}.bbmap_align.covstats.selected.tsv
+
+    # extract selected reference genome
+    selected_ref=\$(awk 'NR==2 {print \$1}' ${sampleId}.bbmap_align.covstats.selected.tsv)
+    echo \${selected_ref} > ${sampleId}.selected_ref.txt
+    echo "Selected reference genome: \${selected_ref}"
+    """
+    //selected_ref = sh(script: "awk 'NR==2 {print \$1}' ${sampleId}.bbmap_align.covstats.selected.tsv", returnStdout: true).trim()
+}
+
 process SPADES {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}", mode: 'copy'
     input:
     val(sampleId)
     path(read1)
@@ -427,20 +144,23 @@ process SPADES {
 
     script:
     """
+    #7_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
     mkdir -p ${sampleId}_spades_outdir
     touch ${sampleId}_spades_outdir/SAMPLE_OUTPUT
-    # 07_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
     """
 }
 
 process BWA_SAMTOOLS_IVAR {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/bam", mode: 'copy'
     input:
     val(sampleId)
     path(read1)
     path(read2)
-    path(ref_fasta)
-    path(primers_bed)
+    path(selectedRefTxt)
+    path(rsva)
+    path(rsvb)
+    path(rsva_bed)
+    path(rsvb_bed)
 
     output:
     path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
@@ -450,16 +170,37 @@ process BWA_SAMTOOLS_IVAR {
     val(sampleId), emit: sampleId
 
     script:
+
+    // def index = ""
+    // def primers_bed = ""
+    // if ("${selected_ref}" == "EPI_ISL_412866") {
+    //     index = "${params.rsva}"
+    //     primers_bed = "${params.rsva_bed}"
+    // } else if ("${selected_ref}" == "EPI_ISL_1653999") {
+    //     index = "${params.rsvb}"
+    //     primers_bed = "${params.rsvb_bed}"
+    // }
+
     """
-    INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
+    selected_ref=`cat ${selectedRefTxt}`
+
+    if [ "\${selected_ref}" == "EPI_ISL_412866" ]; then
+        index="${rsva}"
+        primers_bed="${rsva_bed}"
+    elif [ "\${selected_ref}" == "EPI_ISL_1653999" ]; then
+        index="${rsvb}"
+        primers_bed="${rsvb_bed}"
+    fi
+    
+    INDEX=`find -L \${index}/ -name "*.amb" | sed 's/\\.amb\$//'`
     08a_bwa_samtools_ivar.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.bam ${task.cpus} \
     ${sampleId}_map.bam ${sampleId}_sort.bam ${sampleId}_sort.flagstat ${sampleId}_sort.idxstats \
-    ${primers_bed} ${sampleId}_ivartrim ${sampleId}_ivartrim.bam ${sampleId}_ivartrim_sort.bam
+    \${primers_bed} ${sampleId}_ivartrim ${sampleId}_ivartrim.bam ${sampleId}_ivartrim_sort.bam
     """
 }
 
 process MOSDEPTH {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/cov_depth", mode: 'copy'
     input:
     val(sampleId)
     path(trim_sort_bam)
@@ -470,14 +211,14 @@ process MOSDEPTH {
 
     script:
     """
-    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId} 500 ${task.cpus} 1,10,20,50,100,500,1000
+    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth 500 ${task.cpus} 1,10,20,50,100,500,1000
     mkdir -p mosdepth_outdir
-    mv ${sampleId}* mosdepth_outdir
+    mv ${sampleId}_mosdepth* mosdepth_outdir
     """
 }
 
 process SAM_COV {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/cov_depth", mode: 'copy'
     input:
     val(sampleId)
     path(trim_sort_bam)
@@ -493,7 +234,7 @@ process SAM_COV {
 }
 
 process CONSENSUS {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}/consensus", mode: 'copy'
     input:
     val(sampleId)
     path(trim_sort_bam)
@@ -510,27 +251,47 @@ process CONSENSUS {
 }
 
 process VC {
-    publishDir "${params.outdir}/${sampleId}"
+    publishDir "${params.outdir}/${sampleId}", mode: 'copy'
     input:
     val(sampleId)
     path(trim_sort_bam)
-    path(ref_fasta)
+    path(selectedRefTxt)
+    path(rsva)
+    path(rsvb)
 
     output:
     val(sampleId), emit: sampleId
     path("${sampleId}_vc.tsv"), emit: ivarVC
 
     script:
+    // def index = ""
+    // if ("${selected_ref}" == "EPI_ISL_412866") {
+    //     index = "${params.rsva}"
+    // } else if ("${selected_ref}" == "EPI_ISL_1653999") {
+    //     index = "${params.rsvb}"
+    // }
+
     """
-    INDEX=`find -L ./ -name "*.amb" | sed 's/\\.amb\$//'`
+    selected_ref=`cat ${selectedRefTxt}`
+
+    if [ "\${selected_ref}" == "EPI_ISL_412866" ]; then
+        index="${rsva}"
+    elif [ "\${selected_ref}" == "EPI_ISL_1653999" ]; then
+        index="${rsvb}"
+    fi
+
+    INDEX=`find -L \${index}/ -name "*.amb" | sed 's/\\.amb\$//'`
     12_ivar_vc.sh \${INDEX} ${trim_sort_bam} ${sampleId}_vc
     """
 }
 
 workflow {
     k2_human_ch = Channel.fromPath(params.k2_human)
-    bed_ch = Channel.fromPath(params.bed)
-    ref_ch = Channel.fromPath(params.ref)
+    rsva_bed_ch = Channel.fromPath(params.rsva_bed)
+    rsvb_bed_ch = Channel.fromPath(params.rsvb_bed)
+    rsva_ch = Channel.fromPath(params.rsva)
+    rsvb_ch = Channel.fromPath(params.rsvb)
+    multi_ref_ch = Channel.fromPath(params.multi_ref)
 
     qc_ch = Channel.fromPath(params.samplesheet) \
     | splitCsv(header:true) \
@@ -547,9 +308,11 @@ workflow {
 
     KRAKEN2_HUMAN( FASTP.out.sampleId, k2_human_ch.first(), FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
 
+    BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
+    
     SPADES( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
 
-    BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, ref_ch.first(), bed_ch.first() )
+    BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first(), rsva_bed_ch.first(), rsvb_bed_ch.first() )
 
     MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
 
@@ -557,6 +320,5 @@ workflow {
 
     CONSENSUS( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort )
 
-    VC( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, ref_ch.first() )
- }
->>>>>>> 1c80ec4019d8ed906b36c4b4fce0c8c7a0990ab2
+    VC( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first() )
+}
