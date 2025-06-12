@@ -129,25 +129,6 @@ process BBMAP_REF {
     """    
 }
 
-process SPADES {
-    publishDir "${params.outdir}/${sampleId}", mode: 'copy'
-    input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    
-    output:
-    path("${sampleId}_spades_outdir"), emit: spadesOutDir
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    #7_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
-    mkdir -p ${sampleId}_spades_outdir
-    touch ${sampleId}_spades_outdir/SAMPLE_OUTPUT
-    """
-}
-
 process BWA_SAMTOOLS_IVAR {
 
     publishDir "${params.outdir}/${sampleId}/bam", mode: 'copy'
@@ -300,8 +281,6 @@ workflow {
 
     BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
     
-    SPADES( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
-
     BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first(), rsva_bed_ch.first(), rsvb_bed_ch.first() )
 
     MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
