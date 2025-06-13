@@ -109,7 +109,6 @@ process BBMAP_REF {
 
     output:
     val(sampleId), emit: sampleId
-    //val(selected_ref), emit: selectedRef
     path("${sampleId}.bbmap_align.covstats.selected.tsv"), emit: bbmapSelect
     path("${sampleId}.bbmap.log"), emit: bbmapLog
     path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
@@ -127,75 +126,54 @@ process BBMAP_REF {
     selected_ref=\$(awk 'NR==2 {print \$1}' ${sampleId}.bbmap_align.covstats.selected.tsv)
     echo \${selected_ref} > ${sampleId}.selected_ref.txt
     echo "Selected reference genome: \${selected_ref}"
-    """
-    //selected_ref = sh(script: "awk 'NR==2 {print \$1}' ${sampleId}.bbmap_align.covstats.selected.tsv", returnStdout: true).trim()
-}
-
-process SPADES {
-    publishDir "${params.outdir}/${sampleId}", mode: 'copy'
-    input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    
-    output:
-    path("${sampleId}_spades_outdir"), emit: spadesOutDir
-    val(sampleId), emit: sampleId
-
-    script:
-    """
-    #7_spades_denovo.sh ${read1} ${read2} ${task.cpus} ${sampleId}_spades_outdir "${task.memory}"
-    mkdir -p ${sampleId}_spades_outdir
-    touch ${sampleId}_spades_outdir/SAMPLE_OUTPUT
-    """
+    """    
 }
 
 process BWA_SAMTOOLS_IVAR {
+
     publishDir "${params.outdir}/${sampleId}/bam", mode: 'copy'
+
     input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    path(selectedRefTxt)
-    path(rsva)
-    path(rsvb)
-    path(rsva_bed)
-    path(rsvb_bed)
+        val(sampleId)
+        path(read1)
+        path(read2)
+        path(selectedRefTxt)
+        path(rsva)
+        path(rsvb)
+        path(rsva_bed)
+        path(rsvb_bed)
 
     output:
-    path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
-    path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
-    path("${sampleId}_sort.flagstat"), emit: flagstat
-    path("${sampleId}_sort.idxstats"), emit: idxstats
-    val(sampleId), emit: sampleId
+        path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
+        path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
+        path("${sampleId}_sort.flagstat"), emit: flagstat
+        path("${sampleId}_sort.idxstats"), emit: idxstats
+        val(sampleId), emit: sampleId
 
     script:
-
-    // def index = ""
-    // def primers_bed = ""
-    // if ("${selected_ref}" == "EPI_ISL_412866") {
-    //     index = "${params.rsva}"
-    //     primers_bed = "${params.rsva_bed}"
-    // } else if ("${selected_ref}" == "EPI_ISL_1653999") {
-    //     index = "${params.rsvb}"
-    //     primers_bed = "${params.rsvb_bed}"
-    // }
-
     """
-    selected_ref=`cat ${selectedRefTxt}`
+    selected_ref=\$(cat ${selectedRefTxt})
 
-    if [ "\${selected_ref}" == "EPI_ISL_412866" ]; then
+    if [ "\$selected_ref" == "EPI_ISL_412866" ]; then
         index="${rsva}"
         primers_bed="${rsva_bed}"
-    elif [ "\${selected_ref}" == "EPI_ISL_1653999" ]; then
+    elif [ "\$selected_ref" == "EPI_ISL_1653999" ]; then
         index="${rsvb}"
         primers_bed="${rsvb_bed}"
+    else
+        echo "Unknown reference: \$selected_ref"
+        exit 1
     fi
-    
-    INDEX=`find -L \${index}/ -name "*.amb" | sed 's/\\.amb\$//'`
-    08a_bwa_samtools_ivar.sh ${read1} ${read2} \${INDEX} ${sampleId}_aligned.bam ${task.cpus} \
-    ${sampleId}_map.bam ${sampleId}_sort.bam ${sampleId}_sort.flagstat ${sampleId}_sort.idxstats \
-    \${primers_bed} ${sampleId}_ivartrim ${sampleId}_ivartrim.bam ${sampleId}_ivartrim_sort.bam
+
+    INDEX=\$(find -L "\$index/" -name "*.amb" | sed 's/\\.amb\$//')
+
+    08a_bwa_samtools_ivar.sh \\
+        ${read1} \\
+        ${read2} \\
+        "\$INDEX" \\
+        \$primers_bed \\
+        ${sampleId} \\
+        ${task.cpus}
     """
 }
 
@@ -264,13 +242,6 @@ process VC {
     path("${sampleId}_vc.tsv"), emit: ivarVC
 
     script:
-    // def index = ""
-    // if ("${selected_ref}" == "EPI_ISL_412866") {
-    //     index = "${params.rsva}"
-    // } else if ("${selected_ref}" == "EPI_ISL_1653999") {
-    //     index = "${params.rsvb}"
-    // }
-
     """
     selected_ref=`cat ${selectedRefTxt}`
 
@@ -310,8 +281,6 @@ workflow {
 
     BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
     
-    SPADES( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
-
     BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first(), rsva_bed_ch.first(), rsvb_bed_ch.first() )
 
     MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
