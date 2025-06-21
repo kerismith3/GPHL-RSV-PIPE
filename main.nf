@@ -281,7 +281,23 @@ workflow {
 
     BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
     
-    BWA_SAMTOOLS_IVAR( KRAKEN2_HUMAN.out.sampleId, KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first(), rsva_bed_ch.first(), rsvb_bed_ch.first() )
+    // Join selectedRefTxt with Kraken2 outputs by sampleId
+    bwa_input_ch = KRAKEN2_HUMAN.out
+        .join( BBMAP_REF.out.selectedRefTxt, by: 0 ) // sampleId is at index 0 in both
+        .map { sampleId, filtered_r1, filtered_r2, selectedRefTxt ->
+            tuple(
+                sampleId,
+                filtered_r1,
+                filtered_r2,
+                selectedRefTxt,
+                rsva_ch.first(),
+                rsvb_ch.first(),
+                rsva_bed_ch.first(),
+                rsvb_bed_ch.first()
+            )
+        }
+
+    BWA_SAMTOOLS_IVAR( bwa_input_ch )
 
     MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
 
