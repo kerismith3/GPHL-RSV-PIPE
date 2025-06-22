@@ -282,6 +282,11 @@ workflow {
     BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
     
     // Join selectedRefTxt with Kraken2 outputs by sampleId
+    rsva_val = rsva_ch.first()
+    rsvb_val = rsvb_ch.first()
+    rsva_bed_val = rsva_bed_ch.first()
+    rsvb_bed_val = rsvb_bed_ch.first()
+
     bwa_input_ch = KRAKEN2_HUMAN.out
         .join( BBMAP_REF.out.selectedRefTxt, by: 0 ) // sampleId is at index 0 in both
         .map { sampleId, filtered_r1, filtered_r2, selectedRefTxt ->
@@ -290,10 +295,10 @@ workflow {
                 filtered_r1,
                 filtered_r2,
                 selectedRefTxt,
-                rsva_ch.first(),
-                rsvb_ch.first(),
-                rsva_bed_ch.first(),
-                rsvb_bed_ch.first()
+                rsva_val,
+                rsvb_val,
+                rsva_bed_val,
+                rsvb_bed_val
             )
         }
 
