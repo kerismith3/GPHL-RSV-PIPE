@@ -2,7 +2,7 @@
 
 # 10 Coverage and depth analysis with Mosdepth
 
-# input files: SRR22865223_primertrim_sorted.bam
+# input files: SRR22865223_primertrim_sorted.bam AND .bai (even though .bai is not in command)
 # output files: SRR22865223_mosdepth.bed.gz, .bed.gz.csi, txt files
 # primertrim_sorted_BAM_file=${1}
 # prefixname_out=${2}

@@ -6,7 +6,7 @@ nextflow.enable.dsl=2
 //Output Directory:
 params.outdir = "/mnt/workflow/pubdir"
 
-//Input Directories and Files: (keep blank since parameters are input manually when starting a run)
+//Input Directories and Files:
 params.samplesheet = ""
 params.k2_human = ""
 params.rsva_bed = ""
@@ -28,11 +28,11 @@ if (!params.consensus_mindepth) exit 1, "required parameter 'consensus_mindepth'
 //if (!params.consensus_mindepth.isInteger() || params.consensus_mindepth.toInteger() <= 0) exit 1, "required parameter 'consensus_mindepth' must be a positive integer"
 
 process FASTQC {
-    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
+    publishDir "${params.outdir}/${sampleId}/fastqc/raw", mode: 'copy'
     input:
-    tuple val(sampleId), file(read1), file(read2)
+    tuple val(sampleId), path(read1), path(read2)
     output:
-    path "*", emit: outputFastqc
+    path "*"
     script:
     """
     01_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
@@ -42,13 +42,13 @@ process FASTQC {
 process FASTP {
     publishDir "${params.outdir}/${sampleId}/fastp", mode: 'copy'
     input:
-    tuple val(sampleId), file(read1), file(read2)
+    tuple val(sampleId), path(read1), path(read2)
 
     output:
-    path "${read1.baseName}.trimmed.gz", emit: fastp_out_r1
-    path "${read2.baseName}.trimmed.gz", emit: fastp_out_r2
-    path "${sampleId}_fastp.html", emit: fastp_out_html
-    path "${sampleId}_fastp.json", emit: fastp_out_json
+    path("${read1.baseName}.trimmed.gz"), emit: fastp_out_r1
+    path("${read2.baseName}.trimmed.gz"), emit: fastp_out_r2
+    path("${sampleId}_fastp.html")
+    path("${sampleId}_fastp.json")
     val(sampleId), emit: sampleId
     script:
     """
@@ -63,14 +63,14 @@ process FASTP {
 }
 
 process FASTQC_TRIMMED {
-    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
+    publishDir "${params.outdir}/${sampleId}/fastqc/trim", mode: 'copy'
     input:
     val(sampleId)
     path(read1)
     path(read2)
     
     output:
-    path "*", emit: outputFastqcTrimmed
+    path "*"
     script:
     """
     04_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
@@ -86,13 +86,13 @@ process KRAKEN2_HUMAN {
     path(read2)
     
     output:
-    path "${sampleId}_filtered_1.fastq", emit: filtered_r1
-    path "${sampleId}_filtered_2.fastq", emit: filtered_r2
-    path "${sampleId}_human_1.fastq", emit: human_r1
-    path "${sampleId}_human_2.fastq", emit: human_r2
-    path "${sampleId}_k2_human.txt", emit: report
+    path("${sampleId}_filtered_1.fastq"), emit: filtered_r1
+    path("${sampleId}_filtered_2.fastq"), emit: filtered_r2
+    path("${sampleId}_human_1.fastq")
+    path("${sampleId}_human_2.fastq")
+    path("${sampleId}_k2_human.txt")
     val(sampleId), emit: sampleId
-
+    tuple val(sampleId), path("${sampleId}_filtered_1.fastq"), path("${sampleId}_filtered_2.fastq"), emit: filteredReads
     script:
     """
     05_k2_human.sh ${read1} ${read2} ${k2_human} ${sampleId} ${task.cpus}
@@ -109,9 +109,9 @@ process BBMAP_REF {
 
     output:
     val(sampleId), emit: sampleId
-    path("${sampleId}.bbmap_align.covstats.selected.tsv"), emit: bbmapSelect
-    path("${sampleId}.bbmap.log"), emit: bbmapLog
-    path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
+    path("${sampleId}.bbmap_align.covstats.selected.tsv")
+    path("${sampleId}.bbmap.log")
+    tuple val(sampleId), path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
 
     script:
     """
@@ -134,10 +134,7 @@ process BWA_SAMTOOLS_IVAR {
     publishDir "${params.outdir}/${sampleId}/bam", mode: 'copy'
 
     input:
-        val(sampleId)
-        path(read1)
-        path(read2)
-        path(selectedRefTxt)
+        tuple val(sampleId), path(read1),path(read2), path(selectedRefTxt)
         path(rsva)
         path(rsvb)
         path(rsva_bed)
@@ -146,10 +143,12 @@ process BWA_SAMTOOLS_IVAR {
     output:
         path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
         path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
-        path("${sampleId}_sort.flagstat"), emit: flagstat
-        path("${sampleId}_sort.idxstats"), emit: idxstats
+        path("${sampleId}_sort.flagstat")
+        path("${sampleId}_sort.idxstats")
         val(sampleId), emit: sampleId
-
+        tuple val(sampleId), path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSortTuple
+        tuple val(sampleId), path("${sampleId}_ivartrim_sort.bam"), path("${sampleId}_ivartrim_sort.bam.bai"), emit: bambaiTuple
+        
     script:
     """
     selected_ref=\$(cat ${selectedRefTxt})
@@ -180,26 +179,29 @@ process BWA_SAMTOOLS_IVAR {
 process MOSDEPTH {
     publishDir "${params.outdir}/${sampleId}/cov_depth", mode: 'copy'
     input:
-    val(sampleId)
-    path(trim_sort_bam)
-    path(trim_sort_bai)
+    tuple val(sampleId), path(trim_sort_bam), path(trim_sort_bai)
     output:
     val(sampleId), emit: sampleId
-    path("mosdepth_outdir"), emit: mosdepth_outdir
+    path("mosdepth_500")
+    path("mosdepth_1")
 
     script:
     """
-    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth 500 ${task.cpus} 1,10,20,50,100,500,1000
-    mkdir -p mosdepth_outdir
-    mv ${sampleId}_mosdepth* mosdepth_outdir
+    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth500 500 ${task.cpus} 5,10,20,30,50,100,500,1000
+    mkdir -p mosdepth_500
+    mv ${sampleId}_mosdepth500* mosdepth_500
+
+    # adding per-base coverage output
+    10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth1 1 ${task.cpus} 5,10,20,30,50,100,500,1000
+    mkdir -p mosdepth_1
+    mv ${sampleId}_mosdepth1* mosdepth_1
     """
 }
 
 process SAM_COV {
     publishDir "${params.outdir}/${sampleId}/cov_depth", mode: 'copy'
     input:
-    val(sampleId)
-    path(trim_sort_bam)
+    tuple val(sampleId), path(trim_sort_bam)
 
     output:
     val(sampleId), emit: sampleId
@@ -214,8 +216,7 @@ process SAM_COV {
 process CONSENSUS {
     publishDir "${params.outdir}/${sampleId}/consensus", mode: 'copy'
     input:
-    val(sampleId)
-    path(trim_sort_bam)
+    tuple val(sampleId), path(trim_sort_bam)
 
     output:
     val(sampleId), emit: sampleId
@@ -231,15 +232,13 @@ process CONSENSUS {
 process VC {
     publishDir "${params.outdir}/${sampleId}", mode: 'copy'
     input:
-    val(sampleId)
-    path(trim_sort_bam)
-    path(selectedRefTxt)
+    tuple val(sampleId), path(trim_sort_bam), path(selectedRefTxt)
     path(rsva)
     path(rsvb)
 
     output:
     val(sampleId), emit: sampleId
-    path("${sampleId}_vc.tsv"), emit: ivarVC
+    path("${sampleId}_vc.tsv")
 
     script:
     """
@@ -257,6 +256,7 @@ process VC {
 }
 
 workflow {
+    
     k2_human_ch = Channel.fromPath(params.k2_human)
     rsva_bed_ch = Channel.fromPath(params.rsva_bed)
     rsvb_bed_ch = Channel.fromPath(params.rsvb_bed)
@@ -264,16 +264,13 @@ workflow {
     rsvb_ch = Channel.fromPath(params.rsvb)
     multi_ref_ch = Channel.fromPath(params.multi_ref)
 
-    qc_ch = Channel.fromPath(params.samplesheet) \
-    | splitCsv(header:true) \
-    | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) } \
-    | FASTQC
-
-    k2_class_ch = Channel.fromPath(params.samplesheet) \
-    | splitCsv(header:true) \
+    qc_ch = Channel.fromPath(params.samplesheet)
+    | splitCsv(header:true)
     | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) }
+    
+    FASTQC( qc_ch )
 
-    FASTP( k2_class_ch )
+    FASTP( qc_ch )
     
     FASTQC_TRIMMED( FASTP.out.sampleId, FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
 
@@ -282,33 +279,35 @@ workflow {
     BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
     
     // Join selectedRefTxt with Kraken2 outputs by sampleId
-    rsva_val = rsva_ch.first()
-    rsvb_val = rsvb_ch.first()
-    rsva_bed_val = rsva_bed_ch.first()
-    rsvb_bed_val = rsvb_bed_ch.first()
 
-    bwa_input_ch = KRAKEN2_HUMAN.out
+    bwa_input_ch = KRAKEN2_HUMAN.out.filteredReads
         .join( BBMAP_REF.out.selectedRefTxt, by: 0 ) // sampleId is at index 0 in both
         .map { sampleId, filtered_r1, filtered_r2, selectedRefTxt ->
             tuple(
                 sampleId,
                 filtered_r1,
                 filtered_r2,
-                selectedRefTxt,
-                rsva_val,
-                rsvb_val,
-                rsva_bed_val,
-                rsvb_bed_val
+                selectedRefTxt
             )
         }
 
-    BWA_SAMTOOLS_IVAR( bwa_input_ch )
+    BWA_SAMTOOLS_IVAR( bwa_input_ch, rsva_ch.first(), rsvb_ch.first(), rsva_bed_ch.first(), rsvb_bed_ch.first() )
 
-    MOSDEPTH( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BWA_SAMTOOLS_IVAR.out.baiTrimSort )
+    MOSDEPTH( BWA_SAMTOOLS_IVAR.out.bambaiTuple )
 
-    SAM_COV( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort )
+    SAM_COV( BWA_SAMTOOLS_IVAR.out.bamTrimSortTuple )
 
-    CONSENSUS( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort )
+    CONSENSUS( BWA_SAMTOOLS_IVAR.out.bamTrimSortTuple )
 
-    VC( BWA_SAMTOOLS_IVAR.out.sampleId, BWA_SAMTOOLS_IVAR.out.bamTrimSort, BBMAP_REF.out.selectedRefTxt, rsva_ch.first(), rsvb_ch.first() )
+    vc_input_ch = BWA_SAMTOOLS_IVAR.out.bamTrimSortTuple
+        .join( BBMAP_REF.out.selectedRefTxt, by: 0)
+        .map { sampleId, bamTrimSort, selectedRefTxt ->
+            tuple(
+                sampleId,
+                bamTrimSort,
+                selectedRefTxt
+            )
+        }
+
+    VC( vc_input_ch, rsva_ch.first(), rsvb_ch.first() )
 }
