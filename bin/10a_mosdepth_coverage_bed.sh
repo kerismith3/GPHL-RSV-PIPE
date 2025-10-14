@@ -93,7 +93,7 @@ while IFS= read -r -d '' bam_file; do
 
     echo "----------------------------------------"
 
-done < <(find "${PUBDIR_PATH}" -maxdepth 2 -type f -path "*/bam/*_ivartrim_sort.bam" -print0)
+done < <(find "${PUBDIR_PATH}" -type f -name "*_ivartrim_sort.bam" -print0)
 
 # Summary
 echo ""
