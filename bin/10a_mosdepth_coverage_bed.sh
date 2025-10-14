@@ -51,14 +51,11 @@ BAM_COUNT=0
 PROCESSED=0
 FAILED=0
 
-# First, test if find command works
-echo "Testing find command..."
-find "${PUBDIR_PATH}" -type f -name "*_ivartrim_sort.bam" | head -3
-echo "Find test complete."
-echo ""
-
 # Search for all *_ivartrim_sort.bam files in sample_name/bam/ subdirectories
-while IFS= read -r -d '' bam_file; do
+while IFS= read -r bam_file; do
+    # Skip empty lines
+    [[ -z "${bam_file}" ]] && continue
+
     ((BAM_COUNT++))
 
     # Extract sample name from path
@@ -99,7 +96,7 @@ while IFS= read -r -d '' bam_file; do
 
     echo "----------------------------------------"
 
-done < <(find "${PUBDIR_PATH}" -type f -name "*_ivartrim_sort.bam" -print0)
+done < <(find "${PUBDIR_PATH}" -type f -name "*_ivartrim_sort.bam")
 
 # Summary
 echo ""
