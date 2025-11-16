@@ -6,13 +6,10 @@
 # output files: SRR22865223_consensus.qual.txt, SRR22865223_consensus.fa
 # primertrim_sorted_BAM_file=${1}
 # prefix_out=${2}
-# min depth to call consensus
-# min_depth=${3}
-# consensus_seq=${4}
 
 set -euxo pipefail
 
-if [[ "$#" -ne 3 ]]; then
+if [[ "$#" -ne 2 ]]; then
     echo "Incorrect number of arguments"
     exit 1
 fi
@@ -30,14 +27,4 @@ else
     echo "None of the variables contain prohibited characters."
 fi
 
-# Check that min_depth is a positive integer
-if [[ ${3} =~ ^[1-9][0-9]*$ ]]; then
-    echo "The number is a positive integer."
-else
-    echo "The number is not a positive integer."
-    exit 1
-fi
-
-samtools mpileup -A -Q 0 ${1} | ivar consensus -p ${2} -q 10 -t 0 -m ${3} 
-
-# > ${4}
+samtools mpileup --count-orphans --no-BAQ --max-depth 0 --min-BQ 0 -aa ${1} | ivar consensus -p ${2} -q 20 -t 0.6 -m 10 -n N

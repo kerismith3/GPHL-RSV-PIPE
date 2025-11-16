@@ -14,7 +14,6 @@ params.rsvb_bed = ""
 params.rsva = ""
 params.rsvb = ""
 params.multi_ref = ""
-params.consensus_mindepth = ""
 
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
@@ -24,8 +23,6 @@ if (!params.rsva_bed) exit 1, "required parameter 'rsva_bed' missing"
 if (!params.rsvb_bed) exit 1, "required parameter 'rsvb_bed' missing"
 if (!params.rsva) exit 1, "required parameter 'rsva' missing"
 if (!params.rsvb) exit 1, "required parameter 'rsvb' missing"
-if (!params.consensus_mindepth) exit 1, "required parameter 'consensus_mindepth' missing"
-//if (!params.consensus_mindepth.isInteger() || params.consensus_mindepth.toInteger() <= 0) exit 1, "required parameter 'consensus_mindepth' must be a positive integer"
 
 process FASTQC {
     publishDir "${params.outdir}/${sampleId}/fastqc/raw", mode: 'copy'
@@ -225,7 +222,7 @@ process CONSENSUS {
 
     script:
     """
-    11_ivar_consensus.sh ${trim_sort_bam} ${sampleId}_consensus ${params.consensus_mindepth}
+    11_ivar_consensus.sh ${trim_sort_bam} ${sampleId}_consensus
     """
 }
 

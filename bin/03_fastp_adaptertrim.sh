@@ -43,4 +43,11 @@ fastp --thread ${1} \
   --out1 ${4} \
   --out2 ${5} \
   --json ${6} \
-  --html ${7}
+  --html ${7} \
+  --cut_front \
+  --cut_tail \
+  --trim_poly_x \
+  --cut_mean_quality 20 \
+  --qualified_quality_phred 20 \
+  --unqualified_percent_limit 20 \
+  --length_required 50
