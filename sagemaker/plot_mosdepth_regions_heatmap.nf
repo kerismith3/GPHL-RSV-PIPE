@@ -2,11 +2,11 @@
 // For AWS SageMaker
 
 //Output Directory:
-params.outdir = "s3://gphl-bioinformatics-output/iter/20250627_rsv_iter_sagemaker/"
+params.outdir = "s3://gphl-bioinformatics-output/rsv/validation/maloney_vs_primal/rsvb_heatmap/"
 
 //Input Directories and Files:
-params.samplesheet = "s3://gphl-bioinformatics-input/rsv/RSV_WGS_Validation/20250613_RSV_LOD_02/samplesheet_20250621_test_bwa_selectref.csv"
-params.primer_bed = "s3://gphl-bioinformatics-input/rsv/maloney_primers/RSVA.maloney.primer.bed"
+params.samplesheet = "/home/ec2-user/SageMaker/ks-scripts/primal_bam_rsvb.csv"
+params.primer_bed = "/home/ec2-user/SageMaker/ks-scripts/primalscheme_rsvb.bed"
 
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
@@ -18,21 +18,22 @@ process MOSDEPTH {
     input:
     tuple val(sampleId), path(trim_sort_bam), path(trim_sort_bai), path(primer_bed)
     output:
-    tuple val(sampleId), path("mosdepth_amplicon"), emit: mosdepth_amplicon
+    path("${sampleId}_mosdepth_amplicon"), emit: mosdepth_amplicon
+    path("${sampleId}_mosdepth_amplicon/*.regions.bed.gz"), emit: regions_bed
 
     script:
     """
     10a_mosdepth_coverage_amplicon.sh ${trim_sort_bam} ${sampleId}_mosdepth_amplicon ${primer_bed} ${task.cpus} 5,10,20,30,50,100,500,1000
-    mkdir -p mosdepth_amplicon
-    mv ${sampleId}_mosdepth_amplicon* mosdepth_amplicon
+    mkdir -p ${sampleId}_mosdepth_amplicon
+    mv ${sampleId}_mosdepth_amplicon.* ${sampleId}_mosdepth_amplicon/
 
     """
 }
 
 process PLOT_MOSDEPTH_REGIONS {
-    publishDir "${params.outdir}/combined_analysis", mode: 'copy'
+    publishDir "${params.outdir}/heatmap", mode: 'copy'
     input:
-    path mosdepth_amplicon_dirs
+    path mosdepth_amplicon_region_beds
 
     output:
     path '*heatmap.pdf' , optional:true, emit: heatmap_pdf
@@ -42,11 +43,10 @@ process PLOT_MOSDEPTH_REGIONS {
     script:
     // Collect all .regions.bed.gz files from mosdepth output directories
     """
-    # Find all regions.bed.gz files
-    REGIONS_FILES=\$(find . -name "*.regions.bed.gz" | tr '\\n' ',' | sed 's/,\$//')
 
-    plot_mosdepth_regions.r \\
-        --input_files \$REGIONS_FILES \\
+    plot_mosdepth_regions_heatmap.r \\
+        --input_files ${mosdepth_amplicon_region_beds.join(',')} \\
+        --input_suffix .regions.bed.gz \\
         --output_dir ./ \\
         --output_suffix mosdepth_heatmap
 
@@ -81,6 +81,6 @@ workflow {
     MOSDEPTH(mosdepth_input)
 
     // Collect all mosdepth outputs and create heatmap
-    PLOT_MOSDEPTH_REGIONS( MOSDEPTH.out.mosdepth_amplicon.collect() )
+    PLOT_MOSDEPTH_REGIONS( MOSDEPTH.out.regions_bed.collect() )
 
 }
