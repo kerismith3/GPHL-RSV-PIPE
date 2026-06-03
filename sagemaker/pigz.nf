@@ -6,7 +6,6 @@ params.outdir = "s3://gphl-bioinformatics-output/iter/20250627_rsv_iter_sagemake
 
 //Input Directories and Files:
 params.samplesheet = "s3://gphl-bioinformatics-input/rsv/RSV_WGS_Validation/20250613_RSV_LOD_02/samplesheet_20250621_test_bwa_selectref.csv"
-params.threads = "16"
 
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
