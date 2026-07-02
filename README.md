@@ -39,5 +39,6 @@ nextflow run main.nf \
 	--rsva assets/rsva_bwa_index/ref_gisaid_rsva_EPI_ISL_412866.fasta \
 	--rsvb assets/rsvb_bwa_index/ref_gisaid_rsvb_EPI_ISL_1653999.fasta \
 	--multi_ref assets/ref_rsvab.fasta \
-	--consensus_mindepth <non-zero positive integer>
+	--consensus_mindepth <non-zero positive integer> \
+	--outdir <path/to/output_directory>
 ```
