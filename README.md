@@ -5,7 +5,7 @@
 
 ## Introduction
 GPHL-RSV-PIPE is a custom, in-house Nextflow pipeline built to detect and subtype respiratory syncytial virus (RSV) in clinical samples collected in the state of Georgia. Using Illumina short-read, paired-end sequencing data as input, it performs reference-based genome assembly, variant calling, and lineage classification for the purpose of routine pathogen genomic surveillance at the Georgia Public Health Laboratory. 
-> [!Disclaimer] Results are not CLIA compliant and are intended for research and public health surveillance purposes only. This pipeline and its outputs should not be used to prevent, diagnose, or treat any medical condition. 
+> *Disclaimer* Results are not CLIA compliant and are intended for research and public health surveillance purposes only. This pipeline and its outputs should not be used to prevent, diagnose, or treat any medical condition. 
 
 ## Prerequisites
 What is needed to run GPHL-RSV-PIPE:
@@ -16,11 +16,11 @@ What is needed to run GPHL-RSV-PIPE:
 	- `fastq_1`: absolute or relative path to the gzipped forward read (`R1`) FASTQ file ending in `.fastq.gz`
 	- `fastq_2`: absolute or relative path to the gzipped reverse read (`R2`) FASTQ file ending in `.fastq.gz`
 	> Example:
-	>```
+	```csv
 	sample,fastq_1,fastq_2
 	sample01,/path/to/sample01_R1.fastq.gz,/path/to/sample01_R2.fastq.gz
 	sample02,/path/to/sample02_R1.fastq.gz,/path/to/sample02_R2.fastq.gz
-	>```
+	```
 	
 ## Usage
 To execute the pipeline, clone this repo and run the following command:
