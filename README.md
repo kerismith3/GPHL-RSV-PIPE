@@ -36,8 +36,8 @@ nextflow run main.nf \
 	--k2_human <path_to_k2_human_db_directory> \
 	--rsva_bed assets/RSVA.maloney.primer.bed \
 	--rsvb_bed assets/RSVB.maloney.primer.bed \
-	--rsva assets/ref_gisaid_rsva_EPI_ISL_412866.fasta \
-	--rsvb assets/ref_gisaid_rsvb_EPI_ISL_1653999.fasta \
+	--rsva assets/rsva_bwa_index/ref_gisaid_rsva_EPI_ISL_412866.fasta \
+	--rsvb assets/rsvb_bwa_index/ref_gisaid_rsvb_EPI_ISL_1653999.fasta \
 	--multi_ref assets/ref_rsvab.fasta \
 	--consensus_mindepth <non-zero positive integer>
 ```
