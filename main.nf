@@ -6,6 +6,17 @@ include { INPUT_CHECK } from './modules/input_check.nf'
 include { FASTV as FASTV_RSVA } from './modules/fastv.nf'
 include { FASTV as FASTV_RSVB } from './modules/fastv.nf'
 include { MULTIQC } from './modules/multiqc.nf'
+//Output Directory:
+params.outdir = ""
+
+//Input Directories and Files:
+params.samplesheet = ""
+params.k2_human = ""
+params.rsva_bed = ""
+params.rsvb_bed = ""
+params.rsva = ""
+params.rsvb = ""
+params.multi_ref = ""
 
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
