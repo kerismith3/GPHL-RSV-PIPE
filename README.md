@@ -21,9 +21,10 @@ What is needed to run GPHL-RSV-PIPE:
 	sample01,/path/to/sample01_R1.fastq.gz,/path/to/sample01_R2.fastq.gz
 	sample02,/path/to/sample02_R1.fastq.gz,/path/to/sample02_R2.fastq.gz
 	```
-4. Download and extract [Kraken2 Human Database](https://zenodo.org/records/8339700/files/k2_Human_20230629.tar.gz?download=1)
+4. Download and extract [Kraken2 Human Database](https://zenodo.org/records/8339700)
 	```k2_human
-	tar xzf k2_Human_20230629.tar.gz
+	wget https://zenodo.org/records/8339700/files/k2_Human_20230629.tar.gz?download=1
+ 	tar xzf k2_Human_20230629.tar.gz
 	```
 
 ## Usage
