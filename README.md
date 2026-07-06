@@ -15,6 +15,7 @@ What is needed to run GPHL-RSV-PIPE:
 	- `fastq_1`: absolute or relative path to the gzipped forward read (`R1`) FASTQ file ending in `.fastq.gz`
 	- `fastq_2`: absolute or relative path to the gzipped reverse read (`R2`) FASTQ file ending in `.fastq.gz`
 
+	
 	Example:
 	```csv
 	sample,fastq_1,fastq_2
