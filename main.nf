@@ -3,6 +3,9 @@
 
 nextflow.enable.dsl=2
 
+include { FASTV as FASTV_RSVA } from './modules/fastv.nf'
+include { FASTV as FASTV_RSVB } from './modules/fastv.nf'
+
 //Output Directory:
 params.outdir = "/mnt/workflow/pubdir"
 
@@ -15,6 +18,15 @@ params.rsva = ""
 params.rsvb = ""
 params.multi_ref = ""
 
+//fastv Reference/Kmer Files:
+params.fastv_rsva_genome = ""
+params.fastv_rsvb_genome = ""
+params.fastv_rsva_kmer = ""
+params.fastv_rsvb_kmer = ""
+params.fastv_use_kmer_collection = false
+params.fastv_cov_threshold = 0.1
+params.fastv_depth_threshold = 500
+
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
 if (!params.samplesheet) exit 1, "required parameter 'samplesheet' missing"
@@ -23,6 +35,20 @@ if (!params.rsva_bed) exit 1, "required parameter 'rsva_bed' missing"
 if (!params.rsvb_bed) exit 1, "required parameter 'rsvb_bed' missing"
 if (!params.rsva) exit 1, "required parameter 'rsva' missing"
 if (!params.rsvb) exit 1, "required parameter 'rsvb' missing"
+if (!params.fastv_rsva_genome) exit 1, "required parameter 'fastv_rsva_genome' missing"
+if (!params.fastv_rsvb_genome) exit 1, "required parameter 'fastv_rsvb_genome' missing"
+if (!params.fastv_rsva_kmer) exit 1, "required parameter 'fastv_rsva_kmer' missing"
+if (!params.fastv_rsvb_kmer) exit 1, "required parameter 'fastv_rsvb_kmer' missing"
+if (!(params.fastv_use_kmer_collection instanceof Boolean)) {
+    exit 1, "Parameter 'fastv_use_kmer_collection' must be a boolean value (true or false), but got: '${params.fastv_use_kmer_collection}' (${params.fastv_use_kmer_collection.getClass()})"
+}
+if (!(params.fastv_cov_threshold instanceof Number) || params.fastv_cov_threshold < 0.001 || params.fastv_cov_threshold > 1.0) {
+    exit 1, "Invalid 'fastv_cov_threshold': must be a decimal between 0.001 and 1.0 (got: ${params.fastv_cov_threshold})"
+}
+if (!(params.fastv_depth_threshold instanceof Integer) || params.fastv_depth_threshold < 1 || params.fastv_depth_threshold > 1000) {
+    exit 1, "Invalid 'fastv_depth_threshold': must be an integer between 1 and 1000 (got: ${params.fastv_depth_threshold})"
+}
+
 
 process FASTQC {
     publishDir "${params.outdir}/${sampleId}/fastqc/raw", mode: 'copy'
@@ -30,6 +56,7 @@ process FASTQC {
     tuple val(sampleId), path(read1), path(read2)
     output:
     path "*"
+    
     script:
     """
     01_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
@@ -42,11 +69,10 @@ process FASTP {
     tuple val(sampleId), path(read1), path(read2)
 
     output:
-    path("${read1.baseName}.trimmed.gz"), emit: fastp_out_r1
-    path("${read2.baseName}.trimmed.gz"), emit: fastp_out_r2
+    tuple val(sampleId), path("${read1.baseName}.trimmed.gz"), path("${read2.baseName}.trimmed.gz"), emit: trimmedReads
     path("${sampleId}_fastp.html")
     path("${sampleId}_fastp.json")
-    val(sampleId), emit: sampleId
+
     script:
     """
     03_fastp_adaptertrim.sh ${task.cpus} \\
@@ -62,12 +88,11 @@ process FASTP {
 process FASTQC_TRIMMED {
     publishDir "${params.outdir}/${sampleId}/fastqc/trim", mode: 'copy'
     input:
-    val(sampleId)
-    path(read1)
-    path(read2)
-    
+    tuple val(sampleId), path(read1), path(read2)
+
     output:
     path "*"
+    
     script:
     """
     04_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
@@ -75,37 +100,44 @@ process FASTQC_TRIMMED {
 }
 
 process KRAKEN2_HUMAN {
-    publishDir "${params.outdir}/${sampleId}/kraken2", mode: 'copy'
+    publishDir "${params.outdir}/${sampleId}/kraken2", mode: 'copy', pattern: "*_k2_human.txt"
     input:
-    val(sampleId)
+    tuple val(sampleId), path(read1), path(read2)
     path(k2_human)
-    path(read1)
-    path(read2)
-    
+
     output:
-    path("${sampleId}_filtered_1.fastq"), emit: filtered_r1
-    path("${sampleId}_filtered_2.fastq"), emit: filtered_r2
-    path("${sampleId}_human_1.fastq")
-    path("${sampleId}_human_2.fastq")
     path("${sampleId}_k2_human.txt")
-    val(sampleId), emit: sampleId
-    tuple val(sampleId), path("${sampleId}_filtered_1.fastq"), path("${sampleId}_filtered_2.fastq"), emit: filteredReads
+    tuple val(sampleId), path("${sampleId}_filtered_1.fastq"), path("${sampleId}_filtered_2.fastq"), path("${sampleId}_human_1.fastq"), path("${sampleId}_human_2.fastq"), emit: k2Reads
+    
     script:
     """
     05_k2_human.sh ${read1} ${read2} ${k2_human} ${sampleId} ${task.cpus}
     """
 }
 
+process PIGZ {
+    publishDir "${params.outdir}/${sampleId}/kraken2", mode: 'copy'
+    input:
+    tuple val(sampleId), path(filtered_1), path(filtered_2), path(human_1), path(human_2)
+
+    output:
+    path("${sampleId}_human_1.fastq.gz")
+    path("${sampleId}_human_2.fastq.gz")
+    tuple val(sampleId), path("${sampleId}_filtered_1.fastq.gz"), path("${sampleId}_filtered_2.fastq.gz"), emit: filteredReads
+
+    script:
+    """
+    pigz -f -p ${task.cpus} ${filtered_1} ${filtered_2} ${human_1} ${human_2}
+    """
+}
+
 process BBMAP_REF {
     publishDir "${params.outdir}/${sampleId}/bbmap", mode: 'copy'
     input:
-    val(sampleId)
+    tuple val(sampleId), path(read1), path(read2)
     path(multi_ref)
-    path(read1)
-    path(read2)
 
     output:
-    val(sampleId), emit: sampleId
     path("${sampleId}.bbmap_align.covstats.selected.tsv")
     path("${sampleId}.bbmap.log")
     tuple val(sampleId), path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
@@ -131,7 +163,7 @@ process BWA_SAMTOOLS_IVAR {
     publishDir "${params.outdir}/${sampleId}/bam", mode: 'copy'
 
     input:
-        tuple val(sampleId), path(read1),path(read2), path(selectedRefTxt)
+        tuple val(sampleId), path(read1), path(read2), path(selectedRefTxt)
         path(rsva)
         path(rsvb)
         path(rsva_bed)
@@ -177,6 +209,7 @@ process MOSDEPTH {
     publishDir "${params.outdir}/${sampleId}/cov_depth", mode: 'copy'
     input:
     tuple val(sampleId), path(trim_sort_bam), path(trim_sort_bai)
+    
     output:
     val(sampleId), emit: sampleId
     path("mosdepth_500")
@@ -253,13 +286,17 @@ process VC {
 }
 
 workflow {
-    
+
     k2_human_ch = Channel.fromPath(params.k2_human)
     rsva_bed_ch = Channel.fromPath(params.rsva_bed)
     rsvb_bed_ch = Channel.fromPath(params.rsvb_bed)
     rsva_ch = Channel.fromPath(params.rsva)
     rsvb_ch = Channel.fromPath(params.rsvb)
     multi_ref_ch = Channel.fromPath(params.multi_ref)
+    fastv_rsva_genome_ch = Channel.fromPath(params.fastv_rsva_genome)
+    fastv_rsvb_genome_ch = Channel.fromPath(params.fastv_rsvb_genome)
+    fastv_rsva_kmer_ch = Channel.fromPath(params.fastv_rsva_kmer)
+    fastv_rsvb_kmer_ch = Channel.fromPath(params.fastv_rsvb_kmer)
 
     qc_ch = Channel.fromPath(params.samplesheet)
     | splitCsv(header:true)
@@ -269,15 +306,39 @@ workflow {
 
     FASTP( qc_ch )
     
-    FASTQC_TRIMMED( FASTP.out.sampleId, FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
+    FASTQC_TRIMMED( FASTP.out.trimmedReads )
 
-    KRAKEN2_HUMAN( FASTP.out.sampleId, k2_human_ch.first(), FASTP.out.fastp_out_r1, FASTP.out.fastp_out_r2 )
+    KRAKEN2_HUMAN( FASTP.out.trimmedReads, k2_human_ch.first() )
 
-    BBMAP_REF( KRAKEN2_HUMAN.out.sampleId, multi_ref_ch.first(), KRAKEN2_HUMAN.out.filtered_r1, KRAKEN2_HUMAN.out.filtered_r2 )
+    PIGZ( KRAKEN2_HUMAN.out.k2Reads )
+
+    // Run fastv RSVA/RSVB detection on the host-filtered reads.
+    // Separate process aliases so both run concurrently, scheduled independently by Nextflow.
+    FASTV_RSVA(
+        PIGZ.out.filteredReads,
+        'rsva',
+        fastv_rsva_kmer_ch.first(),
+        params.fastv_use_kmer_collection,
+        fastv_rsva_genome_ch.first(),
+        params.fastv_cov_threshold,
+        params.fastv_depth_threshold
+    )
+
+    FASTV_RSVB(
+        PIGZ.out.filteredReads,
+        'rsvb',
+        fastv_rsvb_kmer_ch.first(),
+        params.fastv_use_kmer_collection,
+        fastv_rsvb_genome_ch.first(),
+        params.fastv_cov_threshold,
+        params.fastv_depth_threshold
+    )
+
+    BBMAP_REF( PIGZ.out.filteredReads, multi_ref_ch.first() )
     
     // Join selectedRefTxt with Kraken2 outputs by sampleId
 
-    bwa_input_ch = KRAKEN2_HUMAN.out.filteredReads
+    bwa_input_ch = PIGZ.out.filteredReads
         .join( BBMAP_REF.out.selectedRefTxt, by: 0 ) // sampleId is at index 0 in both
         .map { sampleId, filtered_r1, filtered_r2, selectedRefTxt ->
             tuple(
