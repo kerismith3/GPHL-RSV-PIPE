@@ -1,31 +1,11 @@
 #!/usr/bin/env nextflow
-// For AWS HealthOmics
 
 nextflow.enable.dsl=2
 
+include { INPUT_CHECK } from './modules/input_check.nf'
 include { FASTV as FASTV_RSVA } from './modules/fastv.nf'
 include { FASTV as FASTV_RSVB } from './modules/fastv.nf'
-
-//Output Directory:
-params.outdir = "/mnt/workflow/pubdir"
-
-//Input Directories and Files:
-params.samplesheet = ""
-params.k2_human = ""
-params.rsva_bed = ""
-params.rsvb_bed = ""
-params.rsva = ""
-params.rsvb = ""
-params.multi_ref = ""
-
-//fastv Reference/Kmer Files:
-params.fastv_rsva_genome = ""
-params.fastv_rsvb_genome = ""
-params.fastv_rsva_kmer = ""
-params.fastv_rsvb_kmer = ""
-params.fastv_use_kmer_collection = false
-params.fastv_cov_threshold = 0.1
-params.fastv_depth_threshold = 500
+include { MULTIQC } from './modules/multiqc.nf'
 
 // Error Checking
 if (!params.outdir) exit 1, "required parameter 'outdir' missing"
@@ -51,15 +31,17 @@ if (!(params.fastv_depth_threshold instanceof Integer) || params.fastv_depth_thr
 
 
 process FASTQC {
-    publishDir "${params.outdir}/${sampleId}/fastqc/raw", mode: 'copy'
+    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
     input:
     tuple val(sampleId), path(read1), path(read2)
     output:
-    path "*"
-    
+    path("raw")
+
     script:
     """
     01_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
+    mkdir -p raw
+    mv *_fastqc.html *_fastqc.zip raw/
     """
 }
 
@@ -70,8 +52,8 @@ process FASTP {
 
     output:
     tuple val(sampleId), path("${read1.baseName}.trimmed.gz"), path("${read2.baseName}.trimmed.gz"), emit: trimmedReads
-    path("${sampleId}_fastp.html")
-    path("${sampleId}_fastp.json")
+    path("${sampleId}_fastp.html"), emit: html
+    path("${sampleId}_fastp.json"), emit: json
 
     script:
     """
@@ -86,16 +68,18 @@ process FASTP {
 }
 
 process FASTQC_TRIMMED {
-    publishDir "${params.outdir}/${sampleId}/fastqc/trim", mode: 'copy'
+    publishDir "${params.outdir}/${sampleId}/fastqc", mode: 'copy'
     input:
     tuple val(sampleId), path(read1), path(read2)
 
     output:
-    path "*"
-    
+    path("trim")
+
     script:
     """
     04_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
+    mkdir -p trim
+    mv *_fastqc.html *_fastqc.zip trim/
     """
 }
 
@@ -106,7 +90,7 @@ process KRAKEN2_HUMAN {
     path(k2_human)
 
     output:
-    path("${sampleId}_k2_human.txt")
+    path("${sampleId}_k2_human.txt"), emit: report
     tuple val(sampleId), path("${sampleId}_filtered_1.fastq"), path("${sampleId}_filtered_2.fastq"), path("${sampleId}_human_1.fastq"), path("${sampleId}_human_2.fastq"), emit: k2Reads
     
     script:
@@ -138,7 +122,7 @@ process BBMAP_REF {
     path(multi_ref)
 
     output:
-    path("${sampleId}.bbmap_align.covstats.selected.tsv")
+    path("${sampleId}.bbmap_align.covstats.selected.tsv"), emit: covstats
     path("${sampleId}.bbmap.log")
     tuple val(sampleId), path("${sampleId}.selected_ref.txt"), emit: selectedRefTxt
 
@@ -172,8 +156,8 @@ process BWA_SAMTOOLS_IVAR {
     output:
         path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSort
         path("${sampleId}_ivartrim_sort.bam.bai"), emit: baiTrimSort
-        path("${sampleId}_sort.flagstat")
-        path("${sampleId}_sort.idxstats")
+        path("${sampleId}_sort.flagstat"), emit: flagstat
+        path("${sampleId}_sort.idxstats"), emit: idxstats
         val(sampleId), emit: sampleId
         tuple val(sampleId), path("${sampleId}_ivartrim_sort.bam"), emit: bamTrimSortTuple
         tuple val(sampleId), path("${sampleId}_ivartrim_sort.bam"), path("${sampleId}_ivartrim_sort.bam.bai"), emit: bambaiTuple
@@ -212,8 +196,8 @@ process MOSDEPTH {
     
     output:
     val(sampleId), emit: sampleId
-    path("mosdepth_500")
-    path("mosdepth_1")
+    path("mosdepth_500"), emit: mosdepth_500
+    path("mosdepth_1"), emit: mosdepth_1
 
     script:
     """
@@ -278,6 +262,9 @@ process VC {
         index="${rsva}"
     elif [ "\${selected_ref}" == "EPI_ISL_1653999" ]; then
         index="${rsvb}"
+    else
+        echo "Unknown reference: \$selected_ref"
+        exit 1
     fi
 
     INDEX=`find -L \${index}/ -name "*.amb" | sed 's/\\.amb\$//'`
@@ -298,10 +285,9 @@ workflow {
     fastv_rsva_kmer_ch = Channel.fromPath(params.fastv_rsva_kmer)
     fastv_rsvb_kmer_ch = Channel.fromPath(params.fastv_rsvb_kmer)
 
-    qc_ch = Channel.fromPath(params.samplesheet)
-    | splitCsv(header:true)
-    | map { row-> tuple(row.sample, file(row.fastq_1), file(row.fastq_2)) }
-    
+    INPUT_CHECK()
+    qc_ch = INPUT_CHECK.out.reads
+
     FASTQC( qc_ch )
 
     FASTP( qc_ch )
@@ -368,4 +354,18 @@ workflow {
         }
 
     VC( vc_input_ch, rsva_ch.first(), rsvb_ch.first() )
+
+    // Aggregate per-sample QC reports into one MultiQC run for the whole pipeline.
+    multiqc_ch = FASTQC.out
+        .mix( FASTQC_TRIMMED.out )
+        .mix( FASTP.out.json )
+        .mix( KRAKEN2_HUMAN.out.report )
+        .mix( BBMAP_REF.out.covstats )
+        .mix( BWA_SAMTOOLS_IVAR.out.flagstat )
+        .mix( BWA_SAMTOOLS_IVAR.out.idxstats )
+        .mix( MOSDEPTH.out.mosdepth_500 )
+        .mix( MOSDEPTH.out.mosdepth_1 )
+        .collect()
+
+    MULTIQC( multiqc_ch )
 }
