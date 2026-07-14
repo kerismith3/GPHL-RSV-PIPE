@@ -35,13 +35,13 @@ process FASTQC {
     input:
     tuple val(sampleId), path(read1), path(read2)
     output:
-    path("raw")
+    path("${sampleId}_raw")
 
     script:
     """
     01_fastqc_raw.sh ${read1} ${read2} ${task.cpus}
-    mkdir -p raw
-    mv *_fastqc.html *_fastqc.zip raw/
+    mkdir -p ${sampleId}_raw
+    mv *_fastqc.html *_fastqc.zip ${sampleId}_raw/
     """
 }
 
@@ -73,13 +73,13 @@ process FASTQC_TRIMMED {
     tuple val(sampleId), path(read1), path(read2)
 
     output:
-    path("trim")
+    path("${sampleId}_trim")
 
     script:
     """
     04_fastqc_trim.sh ${read1} ${read2} ${task.cpus}
-    mkdir -p trim
-    mv *_fastqc.html *_fastqc.zip trim/
+    mkdir -p ${sampleId}_trim
+    mv *_fastqc.html *_fastqc.zip ${sampleId}_trim/
     """
 }
 
@@ -196,19 +196,19 @@ process MOSDEPTH {
     
     output:
     val(sampleId), emit: sampleId
-    path("mosdepth_500"), emit: mosdepth_500
-    path("mosdepth_1"), emit: mosdepth_1
+    path("${sampleId}_mosdepth_500"), emit: mosdepth_500
+    path("${sampleId}_mosdepth_1"), emit: mosdepth_1
 
     script:
     """
     10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth500 500 ${task.cpus} 5,10,20,30,50,100,500,1000
-    mkdir -p mosdepth_500
-    mv ${sampleId}_mosdepth500* mosdepth_500
+    mkdir -p ${sampleId}_mosdepth_500
+    mv ${sampleId}_mosdepth500* ${sampleId}_mosdepth_500
 
     # adding per-base coverage output
     10a_mosdepth_coverage.sh ${trim_sort_bam} ${sampleId}_mosdepth1 1 ${task.cpus} 5,10,20,30,50,100,500,1000
-    mkdir -p mosdepth_1
-    mv ${sampleId}_mosdepth1* mosdepth_1
+    mkdir -p ${sampleId}_mosdepth_1
+    mv ${sampleId}_mosdepth1* ${sampleId}_mosdepth_1
     """
 }
 

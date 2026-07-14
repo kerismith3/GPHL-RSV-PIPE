@@ -8,6 +8,7 @@ aws omics start-run \
   --output-uri s3://gphl-bioinformatics-output/rsv/workflow_update_tests \
   --name "v3.5_test" \
   --engine-settings '{"profile": "healthomics_test"}' \
+  --tags '{"dph_email":"keri.smith@dph.ga.gov"}' \
   --parameters '{
     "samplesheet": "s3://gphl-bioinformatics-input/rsv/samplesheets/samplesheet_3_test.csv",
     "k2_human": "s3://gphl-bioinformatics-input/kraken2_human/",
