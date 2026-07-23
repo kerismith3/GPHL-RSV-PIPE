@@ -33,4 +33,9 @@ else
   echo "None of the variables contain prohibited characters."
 fi
 
-samtools mpileup --reference ${1} ${2} | ivar variants -r ${1} -p ${3}
+samtools mpileup --ignore-overlaps \
+  --count-orphans \
+  --no-BAQ \
+  --max-depth 0 \
+  --min-BQ 0 \
+  --reference ${1} ${2} | ivar variants -r ${1} -p ${3} -t 0.25 -q 20 -m 10
