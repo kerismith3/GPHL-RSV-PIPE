@@ -37,9 +37,15 @@ nextflow run main.nf \
 	--k2_human <path_to_k2_human_db_directory> \
 	--rsva_bed assets/RSVA.maloney.primer.bed \
 	--rsvb_bed assets/RSVB.maloney.primer.bed \
-	--rsva assets/rsva_bwa_index/ref_gisaid_rsva_EPI_ISL_412866.fasta \
-	--rsvb assets/rsvb_bwa_index/ref_gisaid_rsvb_EPI_ISL_1653999.fasta \
+	--rsva assets/rsva_bwa_index/ \
+	--rsvb assets/rsvb_bwa_index/ \
 	--multi_ref assets/ref_rsvab.fasta \
-	--consensus_mindepth <non-zero positive integer> \
+	--fastv_rsva_genome assets/rsva_bwa_index/ref_gisaid_rsva_EPI_ISL_412866.fasta \
+	--fastv_rsvb_genome assets/rsvb_bwa_index/ref_gisaid_rsvb_EPI_ISL_1653999.fasta \
+	--fastv_rsva_kmer assets/rsva_kmer.fasta \
+	--fastv_rsvb_kmer assets/rsvb_kmer.fasta \
+	--fastv_use_kmer_collection <true or false> # default is false \
+	--fastv_cov_threshold <decimal between 0.001 and 1.0> # default is 0.1 \
+	--fastv_depth_threshold <integer between 1 and 1000> # default is 500 \
 	--outdir <path/to/output_directory>
 ```
