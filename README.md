@@ -33,8 +33,8 @@ To execute the pipeline, clone this repo and run the following command:
 ```
 nextflow run main.nf \
 	-c nextflow.config \
-	--samplesheet <path_to_samplesheet.csv> \
-	--k2_human <path_to_k2_human_db_directory> \
+	--samplesheet <path/to/samplesheet.csv> \
+	--k2_human <path/to/k2_human_db_directory/> \
 	--rsva_bed assets/RSVA.maloney.primer.bed \
 	--rsvb_bed assets/RSVB.maloney.primer.bed \
 	--rsva assets/rsva_bwa_index/ \
@@ -47,5 +47,5 @@ nextflow run main.nf \
 	--fastv_use_kmer_collection <true or false> # default is false \
 	--fastv_cov_threshold <decimal between 0.001 and 1.0> # default is 0.1 \
 	--fastv_depth_threshold <integer between 1 and 1000> # default is 500 \
-	--outdir <path/to/output_directory>
+	--outdir <path/to/output_directory/>
 ```
